@@ -7,6 +7,8 @@ function AccountPage({
   onLogout,
   onCancelOrder,
   formatMoney,
+  currencyNotice,
+  currencyNoticeIsError,
 }) {
   const [activeSection, setActiveSection] = useState('orders')
   const [profileName, setProfileName] = useState(session ? session.name : '')
@@ -334,6 +336,14 @@ function AccountPage({
               <h1 className="account-section-title" id="orders-title">
                 My Orders
               </h1>
+
+              {currencyNotice && (
+                <p
+                  className={`currency-notice${currencyNoticeIsError ? ' currency-notice-error' : ''}`}
+                >
+                  {currencyNotice}
+                </p>
+              )}
 
               <table
                 className="account-orders-table"

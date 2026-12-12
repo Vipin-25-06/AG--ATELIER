@@ -8,6 +8,8 @@ function Navbar({
   searchQuery,
   onSearchChange,
   showSearch = true,
+  currency = 'USD',
+  onCurrencyChange,
 }) {
   const isShopActive =
     currentPage === 'shop' ||
@@ -111,6 +113,19 @@ function Navbar({
               />
             </div>
           )}
+
+          <select
+            className="nav-currency-select"
+            id="nav-currency-select"
+            aria-label="Select display currency"
+            value={currency}
+            onChange={(e) => onCurrencyChange && onCurrencyChange(e.target.value)}
+          >
+            <option value="USD">USD ($)</option>
+            <option value="INR">INR (₹)</option>
+            <option value="EUR">EUR (€)</option>
+            <option value="GBP">GBP (£)</option>
+          </select>
 
           <a
             href="#wishlist"

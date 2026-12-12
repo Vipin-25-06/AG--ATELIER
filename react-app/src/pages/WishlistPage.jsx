@@ -4,6 +4,8 @@ function WishlistPage({
   onClearWishlist,
   onMoveToCart,
   formatMoney,
+  currencyNotice,
+  currencyNoticeIsError,
 }) {
   return (
     <main id="main-content" className="page-content">
@@ -26,6 +28,14 @@ function WishlistPage({
             Clear all
           </button>
         </div>
+
+        {currencyNotice && (
+          <p
+            className={`currency-notice${currencyNoticeIsError ? ' currency-notice-error' : ''}`}
+          >
+            {currencyNotice}
+          </p>
+        )}
 
         <div className="wishlist-grid" id="wishlist-grid">
           {wishlist.length ? (

@@ -380,6 +380,8 @@ function ProductDetailPage({
   onToggleWishlist,
   isInWishlist,
   formatMoney,
+  currencyNotice,
+  currencyNoticeIsError,
 }) {
   const product = PRODUCT_DETAILS[productKey] || PRODUCT_DETAILS['product-1']
   const [quantity, setQuantity] = useState(1)
@@ -456,6 +458,14 @@ function ProductDetailPage({
                 <span>{product.ratingSummary}</span>
               </div>
             </div>
+
+            {currencyNotice && (
+              <p
+                className={`currency-notice${currencyNoticeIsError ? ' currency-notice-error' : ''}`}
+              >
+                {currencyNotice}
+              </p>
+            )}
 
             <div className="product-stock stock-status">
               <span className="stock-dot in-stock"></span>

@@ -4,6 +4,8 @@ function OrderConfirmationPage({
   onNavigate,
   onCancelOrder,
   formatMoney,
+  currencyNotice,
+  currencyNoticeIsError,
 }) {
   const latestOrder = session
     ? orders
@@ -72,7 +74,9 @@ function OrderConfirmationPage({
             <div className="confirmation-detail-row">
               <span className="confirmation-detail-label">Total Paid</span>
               <span className="confirmation-detail-value" id="order-total">
-                {latestOrder ? formatMoney(latestOrder.total) : '$328.59'}
+                {latestOrder
+                  ? formatMoney(latestOrder.total)
+                  : formatMoney(328.59)}
               </span>
             </div>
             <div className="confirmation-detail-row">
@@ -90,6 +94,15 @@ function OrderConfirmationPage({
               </span>
             </div>
           </div>
+
+          {currencyNotice && (
+            <p
+              className={`currency-notice${currencyNoticeIsError ? ' currency-notice-error' : ''}`}
+              style={{ textAlign: 'center', marginTop: '1rem' }}
+            >
+              {currencyNotice}
+            </p>
+          )}
 
           <div className="confirmation-actions" id="confirmation-actions">
             <button

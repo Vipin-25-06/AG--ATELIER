@@ -25,6 +25,14 @@ const ACCOUNT_KEY = 'ag-atelier-account'
 const SESSION_KEY = 'ag-atelier-session'
 const ORDERS_KEY = 'ag-atelier-orders'
 const SELLER_PRODUCTS_KEY = 'ag-atelier-seller-products'
+const CURRENCY_KEY = 'ag-atelier-currency'
+const SUPPORTED_CURRENCIES = ['USD', 'INR', 'EUR', 'GBP']
+const CURRENCY_SYMBOLS = {
+  USD: '$',
+  INR: '₹',
+  EUR: '€',
+  GBP: '£',
+}
 
 const DEFAULT_CART_ITEMS = [
   {
@@ -163,13 +171,23 @@ function readAccounts() {
   }
 }
 
-function formatMoney(value) {
-  return '$' + Number(value).toFixed(2)
+function readSavedCurrency() {
+  try {
+    const saved = localStorage.getItem(CURRENCY_KEY)
+    return SUPPORTED_CURRENCIES.includes(saved) ? saved : 'USD'
+  } catch {
+    return 'USD'
+  }
 }
 
 function App() {
   const [currentPage, setCurrentPage] = useState('home')
   const [searchQuery, setSearchQuery] = useState('')
+  const [currency, setCurrency] = useState(() => readSavedCurrency())
+  const [exchangeRates, setExchangeRates] = useState({ USD: 1 })
+  const [rateDate, setRateDate] = useState('')
+  const [currencyLoading, setCurrencyLoading] = useState(false)
+  const [currencyError, setCurrencyError] = useState('')
   const [cart, setCart] = useState(() => readArray(CART_KEY))
   const [wishlist, setWishlist] = useState(() => readArray(WISHLIST_KEY))
   const [session, setSession] = useState(() => readSession())
@@ -184,6 +202,95 @@ function App() {
         typeof item.image === 'string'
     )
   )
+
+  // Fetch live exchange rates once on app load (USD is the base currency)
+  async function fetchExchangeRates() {
+    setCurrencyLoading(true)
+    setCurrencyError('')
+    try {
+      const response = await fetch(
+        'https://api.frankfurter.dev/v1/latest?base=USD&symbols=INR,EUR,GBP'
+      )
+      if (!response.ok) {
+        throw new Error('Failed to fetch exchange rates')
+      }
+      const data = await response.json()
+      if (!data || !data.rates) {
+        throw new Error('Invalid exchange rate response')
+      }
+      setExchangeRates({ USD: 1, ...data.rates })
+      setRateDate(data.date || '')
+    } catch {
+      setExchangeRates({ USD: 1 })
+      setCurrencyError(
+        'Unable to load live exchange rates. Showing original USD ($) prices.'
+      )
+    } finally {
+      setCurrencyLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    fetchExchangeRates()
+  }, [])
+
+  function handleCurrencyChange(nextCurrency) {
+    if (!SUPPORTED_CURRENCIES.includes(nextCurrency)) return
+    setCurrency(nextCurrency)
+    try {
+      localStorage.setItem(CURRENCY_KEY, nextCurrency)
+    } catch {
+      // Ignore storage errors when saving currency preference.
+    }
+    if (
+      nextCurrency !== 'USD' &&
+      typeof exchangeRates[nextCurrency] !== 'number' &&
+      !currencyLoading
+    ) {
+      fetchExchangeRates()
+    }
+  }
+
+  // Convert USD product price for display only; internal prices stay in USD
+  function formatMoney(usdAmount) {
+    const numericAmount = Number(usdAmount)
+    if (!Number.isFinite(numericAmount)) {
+      return '$0.00'
+    }
+
+    const hasRate =
+      currency === 'USD' || typeof exchangeRates[currency] === 'number'
+    const activeCurrency = hasRate ? currency : 'USD'
+    const rate = activeCurrency === 'USD' ? 1 : exchangeRates[activeCurrency]
+    const convertedAmount = numericAmount * rate
+    const symbol = CURRENCY_SYMBOLS[activeCurrency] || '$'
+
+    return (
+      symbol +
+      convertedAmount.toLocaleString(
+        activeCurrency === 'INR' ? 'en-IN' : 'en-US',
+        {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }
+      )
+    )
+  }
+
+  let currencyNotice = ''
+  let currencyNoticeIsError = false
+  if (currency !== 'USD') {
+    if (typeof exchangeRates[currency] === 'number') {
+      currencyNotice = rateDate
+        ? `Converted ${currency} prices are estimates based on latest daily exchange rates (${rateDate}).`
+        : `Converted ${currency} prices are estimates based on latest daily exchange rates.`
+    } else if (currencyLoading) {
+      currencyNotice = `Loading ${currency} exchange rate... Showing USD ($) prices meanwhile.`
+    } else if (currencyError) {
+      currencyNotice = currencyError
+      currencyNoticeIsError = true
+    }
+  }
 
   useEffect(() => {
     document.title = PAGE_TITLES[currentPage] || PAGE_TITLES.home
@@ -414,6 +521,8 @@ function App() {
             onToggleWishlist={handleToggleWishlist}
             isInWishlist={isInWishlist}
             formatMoney={formatMoney}
+            currencyNotice={currencyNotice}
+            currencyNoticeIsError={currencyNoticeIsError}
           />
         )
       case 'shop':
@@ -426,6 +535,8 @@ function App() {
             onToggleWishlist={handleToggleWishlist}
             isInWishlist={isInWishlist}
             formatMoney={formatMoney}
+            currencyNotice={currencyNotice}
+            currencyNoticeIsError={currencyNoticeIsError}
           />
         )
       case 'product-1':
@@ -439,6 +550,8 @@ function App() {
             onToggleWishlist={handleToggleWishlist}
             isInWishlist={isInWishlist}
             formatMoney={formatMoney}
+            currencyNotice={currencyNotice}
+            currencyNoticeIsError={currencyNoticeIsError}
           />
         )
       case 'cart':
@@ -449,6 +562,8 @@ function App() {
             onUpdateCartQty={handleUpdateCartQty}
             onRemoveFromCart={handleRemoveFromCart}
             formatMoney={formatMoney}
+            currencyNotice={currencyNotice}
+            currencyNoticeIsError={currencyNoticeIsError}
           />
         )
       case 'wishlist':
@@ -459,6 +574,8 @@ function App() {
             onClearWishlist={handleClearWishlist}
             onMoveToCart={handleMoveToCart}
             formatMoney={formatMoney}
+            currencyNotice={currencyNotice}
+            currencyNoticeIsError={currencyNoticeIsError}
           />
         )
       case 'checkout':
@@ -470,6 +587,8 @@ function App() {
             onNavigate={navigate}
             onPlaceOrder={handlePlaceOrder}
             formatMoney={formatMoney}
+            currencyNotice={currencyNotice}
+            currencyNoticeIsError={currencyNoticeIsError}
           />
         )
       case 'order-confirmation':
@@ -480,6 +599,8 @@ function App() {
             onNavigate={navigate}
             onCancelOrder={handleCancelOrder}
             formatMoney={formatMoney}
+            currencyNotice={currencyNotice}
+            currencyNoticeIsError={currencyNoticeIsError}
           />
         )
       case 'login':
@@ -501,6 +622,8 @@ function App() {
             onLogout={handleLogout}
             onCancelOrder={handleCancelOrder}
             formatMoney={formatMoney}
+            currencyNotice={currencyNotice}
+            currencyNoticeIsError={currencyNoticeIsError}
           />
         )
       case 'sell':
@@ -529,6 +652,8 @@ function App() {
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           showSearch={currentPage !== '404'}
+          currency={currency}
+          onCurrencyChange={handleCurrencyChange}
         />
       )}
       {renderPage()}

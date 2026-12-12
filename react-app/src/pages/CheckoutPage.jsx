@@ -1,14 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
-const COUNTRY_NAMES = {
-  '': 'Select Country',
-  US: 'United States',
-  CA: 'Canada',
-  GB: 'United Kingdom',
-  AU: 'Australia',
-  DE: 'Germany',
-  IN: 'India',
-}
+const CHECKOUT_COUNTRY_KEY = 'ag-atelier-checkout-country'
 
 function CheckoutPage({
   cart,
@@ -17,6 +9,8 @@ function CheckoutPage({
   onNavigate,
   onPlaceOrder,
   formatMoney,
+  currencyNotice,
+  currencyNoticeIsError,
 }) {
   const [fullname, setFullname] = useState(session ? session.name : '')
   const [email, setEmail] = useState(session ? session.email : '')
@@ -25,9 +19,154 @@ function CheckoutPage({
   const [city, setCity] = useState('')
   const [stateProvince, setStateProvince] = useState('')
   const [zip, setZip] = useState('')
-  const [country, setCountry] = useState('US')
+  const [country, setCountry] = useState(() => {
+    try {
+      return localStorage.getItem(CHECKOUT_COUNTRY_KEY) || 'IN'
+    } catch {
+      return 'IN'
+    }
+  })
+  const [countries, setCountries] = useState([])
+  const [countriesLoading, setCountriesLoading] = useState(true)
+  const [countriesError, setCountriesError] = useState('')
+  const [pinLoading, setPinLoading] = useState(false)
+  const [pinError, setPinError] = useState('')
+  const [pinInfo, setPinInfo] = useState('')
   const [payment, setPayment] = useState('card')
   const [errorMessage, setErrorMessage] = useState('')
+
+  const isIndiaSelected =
+    country === 'IN' || country.trim().toLowerCase() === 'india'
+
+  // API 3: Fetch countries dynamically and sort alphabetically
+  useEffect(() => {
+    let isCancelled = false
+
+    async function fetchCountries() {
+      setCountriesLoading(true)
+      setCountriesError('')
+      try {
+        const response = await fetch(
+          'https://countriesnow.space/api/v0.1/countries/iso'
+        )
+        if (!response.ok) {
+          throw new Error('Failed to load country list')
+        }
+        const result = await response.json()
+        if (!result || result.error || !Array.isArray(result.data)) {
+          throw new Error('Invalid country response')
+        }
+
+        const formattedCountries = result.data
+          .filter((item) => item && item.name && item.Iso2)
+          .map((item) => ({
+            name: item.name.trim(),
+            code: item.Iso2.trim().toUpperCase(),
+          }))
+          .sort((a, b) => a.name.localeCompare(b.name))
+
+        if (!isCancelled) {
+          setCountries(formattedCountries)
+        }
+      } catch {
+        if (!isCancelled) {
+          setCountriesError(
+            'Unable to load country list. Please enter your country manually.'
+          )
+          setCountry((prev) => (prev === 'IN' ? 'India' : prev))
+        }
+      } finally {
+        if (!isCancelled) {
+          setCountriesLoading(false)
+        }
+      }
+    }
+
+    fetchCountries()
+    return () => {
+      isCancelled = true
+    }
+  }, [])
+
+  // API 1: Fetch Indian city/district and state automatically for 6-digit PIN codes
+  useEffect(() => {
+    const trimmedZip = zip.trim()
+
+    if (!isIndiaSelected) {
+      setPinLoading(false)
+      setPinError('')
+      setPinInfo('')
+      return
+    }
+
+    if (!/^\d{6}$/.test(trimmedZip)) {
+      setPinLoading(false)
+      setPinInfo('')
+      if (trimmedZip.length > 0 && /[^\d]/.test(trimmedZip)) {
+        setPinError('Indian PIN code must contain 6 digits only.')
+      } else {
+        setPinError('')
+      }
+      return
+    }
+
+    let isCancelled = false
+    const controller = new AbortController()
+
+    async function fetchPostalDetails() {
+      setPinLoading(true)
+      setPinError('')
+      setPinInfo('')
+
+      try {
+        const response = await fetch(
+          `https://api.postalpincode.in/pincode/${trimmedZip}`,
+          { signal: controller.signal }
+        )
+        if (!response.ok) {
+          throw new Error('Failed to fetch postal details')
+        }
+
+        const data = await response.json()
+        if (isCancelled) return
+
+        const firstResult = Array.isArray(data) ? data[0] : null
+        if (
+          firstResult &&
+          firstResult.Status === 'Success' &&
+          Array.isArray(firstResult.PostOffice) &&
+          firstResult.PostOffice.length > 0
+        ) {
+          const office = firstResult.PostOffice[0]
+          const district = office.District || ''
+          const state = office.State || ''
+          setCity(district)
+          setStateProvince(state)
+          setPinInfo(`Detected: ${district}, ${state}`)
+        } else {
+          setPinError(
+            'Invalid Indian PIN code. Please check it or enter city and state manually.'
+          )
+        }
+      } catch (error) {
+        if (error.name === 'AbortError' || isCancelled) return
+        setPinError(
+          'Could not fetch postal details. Please enter city and state manually.'
+        )
+      } finally {
+        if (!isCancelled) {
+          setPinLoading(false)
+        }
+      }
+    }
+
+    fetchPostalDetails()
+
+    return () => {
+      isCancelled = true
+      controller.abort()
+    }
+  }, [zip, isIndiaSelected])
 
   const count = cart.reduce((total, item) => total + Number(item.quantity), 0)
   const subtotal = cart.reduce(
@@ -49,6 +188,15 @@ function CheckoutPage({
     session && !hasPreviousOrder ? Math.min(15, subtotal) : 0
   const tax = Math.round((subtotal - firstOrderDiscount) * 0.08 * 100) / 100
   const total = subtotal - firstOrderDiscount + shipping + tax
+
+  function handleCountryChange(nextCountry) {
+    setCountry(nextCountry)
+    try {
+      localStorage.setItem(CHECKOUT_COUNTRY_KEY, nextCountry)
+    } catch {
+      // Ignore storage errors when saving country selection.
+    }
+  }
 
   function handleNav(event, page) {
     event.preventDefault()
@@ -83,13 +231,16 @@ function CheckoutPage({
         cod: 'Cash on Delivery',
       }[payment] || 'Not specified'
 
+    const selectedCountry = countries.find((item) => item.code === country)
+    const countryName = selectedCountry ? selectedCountry.name : country.trim()
+
     const shippingAddress = [
       fullname.trim(),
       address.trim(),
       city.trim(),
       stateProvince.trim(),
       zip.trim(),
-      COUNTRY_NAMES[country] || '',
+      countryName,
     ]
       .filter(Boolean)
       .join(', ')
@@ -273,36 +424,100 @@ function CheckoutPage({
                       type="text"
                       id="checkout-zip"
                       name="zip"
-                      placeholder="10001"
+                      placeholder={isIndiaSelected ? '140401' : '10001'}
                       required
-                      pattern="[A-Z0-9\-\s]{3,10}"
-                      title="Please enter a valid postal code"
+                      pattern={
+                        isIndiaSelected ? '\\d{6}' : '[A-Za-z0-9\\-\\s]{3,10}'
+                      }
+                      maxLength={isIndiaSelected ? 6 : 10}
+                      title={
+                        isIndiaSelected
+                          ? 'Please enter a valid 6-digit Indian PIN code'
+                          : 'Please enter a valid postal code'
+                      }
                       aria-required="true"
                       value={zip}
                       onChange={(e) => setZip(e.target.value)}
                     />
+                    {isIndiaSelected && pinLoading && (
+                      <p className="api-status-text" id="pin-status-loading">
+                        Fetching city and state for PIN code...
+                      </p>
+                    )}
+                    {isIndiaSelected && !pinLoading && pinInfo && (
+                      <p
+                        className="api-status-text api-status-success"
+                        id="pin-status-success"
+                      >
+                        {pinInfo}
+                      </p>
+                    )}
+                    {isIndiaSelected && !pinLoading && pinError && (
+                      <p
+                        className="api-status-text api-status-error"
+                        id="pin-status-error"
+                        role="alert"
+                      >
+                        {pinError}
+                      </p>
+                    )}
                   </div>
                   <div className="form-group">
                     <label className="form-label" htmlFor="checkout-country">
                       Country
                     </label>
-                    <select
-                      className="form-select"
-                      id="checkout-country"
-                      name="country"
-                      required
-                      aria-required="true"
-                      value={country}
-                      onChange={(e) => setCountry(e.target.value)}
-                    >
-                      <option value="">Select Country</option>
-                      <option value="US">United States</option>
-                      <option value="CA">Canada</option>
-                      <option value="GB">United Kingdom</option>
-                      <option value="AU">Australia</option>
-                      <option value="DE">Germany</option>
-                      <option value="IN">India</option>
-                    </select>
+                    {countriesError ? (
+                      <input
+                        className="form-input"
+                        type="text"
+                        id="checkout-country"
+                        name="country"
+                        placeholder="Enter country"
+                        required
+                        aria-required="true"
+                        value={country}
+                        onChange={(e) => handleCountryChange(e.target.value)}
+                      />
+                    ) : (
+                      <select
+                        className="form-select"
+                        id="checkout-country"
+                        name="country"
+                        required
+                        aria-required="true"
+                        value={country}
+                        onChange={(e) => handleCountryChange(e.target.value)}
+                      >
+                        <option value="">Select Country</option>
+                        {countries.length > 0 ? (
+                          countries.map((item) => (
+                            <option key={item.code} value={item.code}>
+                              {item.name}
+                            </option>
+                          ))
+                        ) : (
+                          country && (
+                            <option value={country}>
+                              {country === 'IN' ? 'India' : country}
+                            </option>
+                          )
+                        )}
+                      </select>
+                    )}
+                    {countriesLoading && (
+                      <p className="api-status-text" id="country-status-loading">
+                        Loading countries...
+                      </p>
+                    )}
+                    {countriesError && (
+                      <p
+                        className="api-status-text api-status-error"
+                        id="country-status-error"
+                        role="alert"
+                      >
+                        {countriesError}
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -581,6 +796,14 @@ function CheckoutPage({
               >
                 Place Order
               </button>
+              {currencyNotice && (
+                <p
+                  className={`currency-notice${currencyNoticeIsError ? ' currency-notice-error' : ''}`}
+                  style={{ textAlign: 'center', marginTop: '0.75rem', marginBottom: 0 }}
+                >
+                  {currencyNotice}
+                </p>
+              )}
               <p className="checkout-note">
                 🔒 Your payment info is encrypted and never stored on our
                 servers.

@@ -240,6 +240,8 @@ function ShopPage({
   onToggleWishlist,
   isInWishlist,
   formatMoney,
+  currencyNotice,
+  currencyNoticeIsError,
 }) {
   const [originFilter, setOriginFilter] = useState('all')
   const [sortBy, setSortBy] = useState('featured')
@@ -616,6 +618,14 @@ function ShopPage({
                 </select>
               </div>
             </div>
+
+            {currencyNotice && (
+              <p
+                className={`currency-notice${currencyNoticeIsError ? ' currency-notice-error' : ''}`}
+              >
+                {currencyNotice}
+              </p>
+            )}
 
             <div className="shop-grid" id="shop-product-grid">
               {visibleProducts.map((product) => {

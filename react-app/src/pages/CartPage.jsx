@@ -4,6 +4,8 @@ function CartPage({
   onUpdateCartQty,
   onRemoveFromCart,
   formatMoney,
+  currencyNotice,
+  currencyNoticeIsError,
 }) {
   const count = cart.reduce((total, item) => total + item.quantity, 0)
   const subtotal = cart.reduce(
@@ -151,8 +153,17 @@ function CartPage({
             </div>
 
             <p className="summary-note">
-              Free shipping on orders over $200. Tax calculated at checkout.
+              Free shipping on orders over {formatMoney(200)}. Tax calculated at
+              checkout.
             </p>
+            {currencyNotice && (
+              <p
+                className={`currency-notice${currencyNoticeIsError ? ' currency-notice-error' : ''}`}
+                style={{ marginTop: '0.5rem', marginBottom: 0, textAlign: 'center' }}
+              >
+                {currencyNotice}
+              </p>
+            )}
           </aside>
         </div>
       </div>

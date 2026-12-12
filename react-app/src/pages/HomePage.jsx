@@ -83,6 +83,8 @@ function HomePage({
   onToggleWishlist,
   isInWishlist,
   formatMoney,
+  currencyNotice,
+  currencyNoticeIsError,
 }) {
   function handleNav(event, page) {
     event.preventDefault()
@@ -229,6 +231,14 @@ function HomePage({
             </a>
           </div>
 
+          {currencyNotice && (
+            <p
+              className={`currency-notice${currencyNoticeIsError ? ' currency-notice-error' : ''}`}
+            >
+              {currencyNotice}
+            </p>
+          )}
+
           <div className="products-grid" id="arrivals-grid">
             {NEW_ARRIVALS.map((product) => {
               const saved = isInWishlist(product.id)
@@ -331,7 +341,9 @@ function HomePage({
                 🚚
               </span>
               <h3 className="feature-title">Free Shipping</h3>
-              <p className="feature-text">On all domestic orders over $200.</p>
+              <p className="feature-text">
+                On all domestic orders over {formatMoney(200)}.
+              </p>
             </div>
 
             <div className="feature-item" id="feature-returns">
